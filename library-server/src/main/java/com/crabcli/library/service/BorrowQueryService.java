@@ -22,18 +22,15 @@ import org.springframework.stereotype.Service;
  *       拿到结算后状态，OVERDUE 行不被过期 HELD 虚占；</li>
  *   <li>READER 隔离（[安全] 服务端强制）：readerId 缺省即查本人；显式传他人
  *       readerId → 403 {@code FORBIDDEN}，前端兜不住，token.readerId 为准；</li>
- *   <li>参数边界回 400 {@code VALIDATION_ERROR}：page ≥ 1、size 1-100（契约上限，
- *       BookService 同口径）、status 白名单（{@code BorrowStatus} 生效态）、
- *       from ≤ to；</li>
+ *   <li>参数边界回 400 {@code VALIDATION_ERROR}：page ≥ 1、size 1-100（
+ *       {@link PaginationValidator} 统一口径，与 BookService 共用）、status 白名单
+ *       （{@code BorrowStatus} 生效态）、from ≤ to；</li>
  *   <li>逾期天数：仅生效 OVERDUE 行非 0（{@code BorrowRecord#overdueDays}，当天 = 0、
  *       超 1 天 = 1）；RETURNED / LOST 行历史逾期不回显，查询口径为「当前逾期」。</li>
  * </ul>
  */
 @Service
 public class BorrowQueryService {
-
-    /** 契约上限（#115）：分页 size 最大 100。 */
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final BorrowRepository borrowRepository;
     private final ReservationExpirySweeper sweeper;
@@ -55,13 +52,7 @@ public class BorrowQueryService {
             }
             readerId = actor.readerId();
         }
-        if (page < 1) {
-            throw new ApiException("VALIDATION_ERROR", "page 需不小于 1", HttpStatus.BAD_REQUEST);
-        }
-        if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw new ApiException("VALIDATION_ERROR", "size 需在 1-" + MAX_PAGE_SIZE + " 之间",
-                    HttpStatus.BAD_REQUEST);
-        }
+        PaginationValidator.validate(page, size);
         if (from != null && to != null && from.isAfter(to)) {
             throw new ApiException("VALIDATION_ERROR", "from 不能晚于 to", HttpStatus.BAD_REQUEST);
         }

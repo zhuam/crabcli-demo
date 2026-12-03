@@ -216,12 +216,26 @@ class BorrowQueryControllerTest {
             query("?page=0")
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            query("?page=-1")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            query("?size=0")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
             query("?size=101")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            query("?size=1000")
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
             query("?from=not-a-date")
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+            // 上限值本身合法 → 200
+            query("?size=100")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.size").value(100));
         } finally {
             cleanup(bookId);
         }

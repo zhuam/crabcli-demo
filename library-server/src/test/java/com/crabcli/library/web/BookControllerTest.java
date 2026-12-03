@@ -255,10 +255,24 @@ class BookControllerTest {
                             .header("Authorization", "Bearer " + adminToken()))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(get("/api/books").param("page", "-1")
+                            .header("Authorization", "Bearer " + adminToken()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
             mockMvc.perform(get("/api/books").param("size", "101")
                             .header("Authorization", "Bearer " + adminToken()))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(get("/api/books").param("size", "1000")
+                            .header("Authorization", "Bearer " + adminToken()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+            // 上限值本身合法 → 200（边界不是越界）
+            mockMvc.perform(get("/api/books").param("size", "100")
+                            .header("Authorization", "Bearer " + adminToken()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.size").value(100));
         } finally {
             jdbc.update("DELETE FROM books WHERE book_code IN ('P1-" + u + "','P2-" + u + "')");
         }
