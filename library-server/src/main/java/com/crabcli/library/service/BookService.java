@@ -24,9 +24,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class BookService {
 
-    /** 契约上限（#115）：分页 size 最大 100。 */
-    private static final int MAX_PAGE_SIZE = 100;
-
     private final BookRepository bookRepository;
     private final CategoryRepository categoryRepository;
 
@@ -57,13 +54,7 @@ public class BookService {
     }
 
     public BookPage search(String q, Integer categoryId, int page, int size) {
-        if (page < 1) {
-            throw new ApiException("VALIDATION_ERROR", "page 需不小于 1", HttpStatus.BAD_REQUEST);
-        }
-        if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw new ApiException("VALIDATION_ERROR", "size 需在 1-" + MAX_PAGE_SIZE + " 之间",
-                    HttpStatus.BAD_REQUEST);
-        }
+        PaginationValidator.validate(page, size);
         List<Book> items = bookRepository.search(q, categoryId, page, size);
         long total = bookRepository.count(q, categoryId);
         return new BookPage(items, total, page, size);
