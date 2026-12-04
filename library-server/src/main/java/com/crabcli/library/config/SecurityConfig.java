@@ -33,8 +33,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *       匿名可取（前端托管收口 BE-B15 / #130）；</li>
  *   <li>管理写操作按角色收紧——基础数据维护（reader-types / categories / borrow-rules）
  *       仅 ADMIN；馆员业务（books / borrows / reservations / readers 的写操作）
- *       LIBRARIAN 或 ADMIN（例外：预约取消路由 POST /api/reservations/&#42;/cancel
- *       放行至 authenticated，READER 取消本人预约由服务层校验归属，#124；
+ *       LIBRARIAN 或 ADMIN（例外：借书 POST /api/borrows 与预约取消路由
+ *       POST /api/reservations/&#42;/cancel 放行至 authenticated，READER 借书 / 取消
+ *       预约由服务层钉定归属，#149 / #124；
  *       WEB-8 / #139 同款例外再放行续借 PUT /api/borrows/&#42;/renew 与
  *       GET /api/reservations，归属由服务层钉定）；</li>
  *   <li>读操作暂统一 authenticated，自助查询场景（#127 借阅查询、WEB-8 自助页）
@@ -77,6 +78,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/books/**").hasAnyRole("LIBRARIAN", "ADMIN")
+                        // 读者自助借阅（BE-2 / #149）：READER 可发起借书，归属在服务层
+                        // 钉定为 token.readerId（BorrowService#borrow）；精确匹配借出集合
+                        // 端点，return / lost / compensate 仍收给馆员 / 管理员
+                        .requestMatchers(HttpMethod.POST, "/api/borrows").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/borrows/**").hasAnyRole("LIBRARIAN", "ADMIN")
                         // 续借自助（WEB-8 / #139）：READER 可续借本人借阅，归属校验在服务层
                         // （RenewService#renew）；#124 预约取消同款例外，须先于下方 blanket 命中

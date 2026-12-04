@@ -24,7 +24,8 @@ import org.springframework.test.web.servlet.MvcResult;
  * 矩阵（放行面以边界 400 证明），本套件按验收清单补足<strong>真实业务动作</strong>
  * 的授权证据与 READER 自助面的服务端收权：
  * <ul>
- *   <li>F10 四条：无 token 401 UNAUTHENTICATED；READER 写借阅 403 FORBIDDEN；
+ *   <li>F10 四条：无 token 401 UNAUTHENTICATED；READER 写借阅被放行至服务层且归属
+ *       钉定本人（#149 契约翻转，请求体他人 readerId 被忽略）；
  *       <strong>馆员真实借出 + 归还</strong>（201/200 全链路，非 400 放行证明）；
  *       <strong>管理员真实修改基础数据</strong>（PUT reader-types 改后 finally 还原，
  *       先例同款）；</li>
@@ -57,15 +58,32 @@ class AuthRbacTest {
                 .andExpect(jsonPath("$.message").value("未登录或登录凭证无效"));
     }
 
+    /**
+     * #149 契约翻转：READER 写借阅从安全链 403 改为放行至服务层，归属由
+     * {@code BorrowService#borrow} 按 token.readerId 钉定——请求体传他人 readerId
+     * 仍落本人账（响应与数据库行均以本人 readerId 为准）。
+     */
     @Test
-    void readerBorrowWriteIs403Forbidden() throws Exception {
-        mockMvc.perform(post("/api/borrows")
-                        .header("Authorization", "Bearer " + tokenFor("reader01"))
-                        .contentType("application/json")
-                        .content("{\"readerId\":1,\"bookId\":1}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
-                .andExpect(jsonPath("$.message").value("没有操作权限"));
+    void readerBorrowIsPinnedToSelfDespiteForeignReaderId() throws Exception {
+        int otherReaderId = createReader();
+        int bookId = createBook(1);
+        try {
+            MvcResult result = mockMvc.perform(post("/api/borrows")
+                            .header("Authorization", "Bearer " + tokenFor("reader01"))
+                            .contentType("application/json")
+                            .content("{\"readerId\":%d,\"bookId\":%d}"
+                                    .formatted(otherReaderId, bookId)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.readerId").value(seedReaderId()))
+                    .andReturn();
+            int borrowId = objectMapper.readTree(result.getResponse().getContentAsString())
+                    .get("id").asInt();
+            assertThat(jdbc.queryForObject(
+                    "SELECT reader_id FROM borrow_records WHERE id = ?", Integer.class, borrowId))
+                    .isEqualTo(seedReaderId());
+        } finally {
+            cleanup(bookId);
+        }
     }
 
     @Test
