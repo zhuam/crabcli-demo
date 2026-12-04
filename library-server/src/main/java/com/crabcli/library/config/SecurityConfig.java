@@ -87,6 +87,10 @@ public class SecurityConfig {
                         // 归属校验在服务层（ReservationService#cancel）；须先于下方 blanket 规则命中
                         .requestMatchers(HttpMethod.POST, "/api/reservations/*/cancel")
                         .authenticated()
+                        // 读者本人档案自助（BE-1 / #148）：READER 仅可读本人档案，身份由
+                        // JWT principal 钉定（ReaderService#me），请求参数 readerId 忽略；
+                        // 须先于下方 /api/readers/** blanket 命中，否则被其 403
+                        .requestMatchers(HttpMethod.GET, "/api/readers/me").hasRole("READER")
                         .requestMatchers("/api/readers/**").hasAnyRole("LIBRARIAN", "ADMIN")
                         // 读者自助查预约（WEB-8 / #139）：READER 仅本人（服务层钉定，
                         // ReservationService#list）；须先于下方 blanket 规则命中
