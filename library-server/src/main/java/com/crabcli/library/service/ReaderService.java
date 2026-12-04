@@ -1,5 +1,7 @@
 package com.crabcli.library.service;
 
+import com.crabcli.library.auth.LoginUser;
+import com.crabcli.library.auth.Role;
 import com.crabcli.library.domain.Reader;
 import com.crabcli.library.error.ApiException;
 import com.crabcli.library.repo.ReaderRepository;
@@ -84,6 +86,20 @@ public class ReaderService {
         requireReader(id);
         readerRepository.markInactive(id);
         return requireReader(id);
+    }
+
+    /**
+     * 读者本人档案（BE-1 / #148）：身份只取 JWT principal 的 readerId，请求参数中的
+     * readerId 一律忽略——与 {@code BorrowQueryService#search} / {@code ReservationService#list}
+     * 「显式传他人即 403」语义相反，此处按 {@code /me} 契约返回本人，防止后续维护者按旧惯例改写。
+     * <p>非 READER 或账号未关联读者档案（readerId 为空）返回 403，而非 NPE 落到 500；
+     * 档案行已被删除时沿用 {@link #requireReader} 的 404 {@code READER_NOT_FOUND}。
+     */
+    public Reader me(LoginUser actor) {
+        if (actor == null || actor.role() != Role.READER || actor.readerId() == null) {
+            throw new ApiException("FORBIDDEN", "当前账号无权访问读者本人档案", HttpStatus.FORBIDDEN);
+        }
+        return requireReader(actor.readerId());
     }
 
     private Reader requireReader(int id) {
