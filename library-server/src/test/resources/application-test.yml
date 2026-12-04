@@ -8,4 +8,4 @@ spring:
   datasource:
     # 与先例测试共用同一测试库：种子 R0001 / admin / librarian / reader01
     # 由 data.sql 幂等播种；套件内数据一律自建自清（card_no 前缀 B14*）
-    url: jdbc:sqlite:target/test-library.db
+    url: "jdbc:sqlite:target/test-library.db?transaction_mode=IMMEDIATE"

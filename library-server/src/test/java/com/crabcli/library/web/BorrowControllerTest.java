@@ -30,7 +30,8 @@ import org.springframework.test.web.servlet.ResultActions;
  *   <li>配额边界：NORMAL 已借 3 拒第 4；TEACHER 第 6 本可借、第 7 本才拒（maxBorrow=6）；</li>
  *   <li>校验顺序契约定稿：未注销 → 未下架 → 无逾期 → 预约归属 → 配额 → 可借副本
  *       （配额先于副本），多规则同违时落在最先违反的那条；</li>
- *   <li>缺失引用 404；请求体缺字段 400；READER 角色借书 403。</li>
+ *   <li>缺失引用 404；请求体缺字段 400；匿名借书 401（#149 起 READER 可自助借阅，
+ *       归属钉定见 {@code BorrowSelfServiceTest}）。</li>
  * </ul>
  * 与其他 IT 共用同一测试库与 Spring 上下文：书号 / 证号带 nanoTime 后缀自建自清，
  * 种子读者 R0001 只读 id 绝不改动（自建读者 cardNo 恒带 B08T 前缀，清理按前缀删）。
@@ -320,14 +321,17 @@ class BorrowControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
+    /**
+     * #149 契约翻转：POST /api/borrows 放行至 authenticated（READER 自助借阅），
+     * 未知调用方仍由安全链挡在控制器之外——匿名 401。
+     */
     @Test
-    void readerRoleIs403Forbidden() throws Exception {
+    void anonymousBorrowIs401Unauthenticated() throws Exception {
         mockMvc.perform(post("/api/borrows")
-                        .header("Authorization", "Bearer " + tokenFor("reader01"))
                         .contentType("application/json")
                         .content("{\"readerId\":1,\"bookId\":1}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
 
     /** 给读者插 count 条在借（due 在未来、占 fillBook），占满配额但不触发逾期。 */

@@ -1,6 +1,7 @@
 package com.crabcli.library.repo;
 
 import com.crabcli.library.domain.BorrowRecord;
+import com.crabcli.library.service.AvailableCopiesService;
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
@@ -44,6 +45,22 @@ public class BorrowRepository {
             "SELECT id, reader_id, book_id, borrowed_at, due_at, returned_at, renew_count, "
                     + "status, compensation_status, compensation_amount, created_at FROM borrow_records";
 
+    /**
+     * 条件借出 SQL（IMP-1 / PR #176 返工）：只有书可借副本 &gt; 0 且在借数 &lt; 配额时才插入。
+     * 「可借副本」内联 {@link AvailableCopiesService#AVAILABLE_COPIES_SQL}（口径唯一来源），
+     * 「在借数」复用 {@link #ACTIVE_STATUS_PREDICATE}；两者都在写语句内部求值，杜绝
+     * 「先读后写」之间的交错窗口。参数顺序：readerId, borrowedAt, dueAt, bookId, readerId, readerId。
+     */
+    private static final String INSERT_IF_AVAILABLE_AND_UNDER_QUOTA_SQL =
+            "INSERT INTO borrow_records (reader_id, book_id, borrowed_at, due_at) "
+                    + "SELECT ?, b.id, ?, ? FROM books b "
+                    + "WHERE b.id = ? "
+                    + "AND (" + AvailableCopiesService.AVAILABLE_COPIES_SQL + ") > 0 "
+                    + "AND (SELECT COUNT(*) FROM borrow_records br WHERE br.reader_id = ? AND "
+                    + ACTIVE_STATUS_PREDICATE + ") "
+                    + "< (SELECT t.max_borrow FROM readers r "
+                    + "   JOIN reader_types t ON t.code = r.reader_type_code WHERE r.id = ?)";
+
     private static final RowMapper<BorrowRecord> MAPPER = (rs, i) -> new BorrowRecord(
             rs.getInt("id"), rs.getInt("reader_id"), rs.getInt("book_id"),
             rs.getString("borrowed_at"), rs.getString("due_at"), rs.getString("returned_at"),
@@ -80,21 +97,28 @@ public class BorrowRepository {
     }
 
     /**
-     * 借出落一行（BE-B08）：status 走 DEFAULT 'BORROWED'、renew_count 走 DEFAULT 0、
-     * returned_at / compensation_status 保持 NULL，返回生成 id。
+     * 条件借出落一行（BE-B08；IMP-1 / PR #176 返工）：单条
+     * {@code INSERT ... SELECT ... WHERE} 在写语句内部原子校验「可借副本 &gt; 0 且在借数
+     * &lt; 配额」，条件不成立时不插入。status 走 DEFAULT 'BORROWED'、renew_count 走
+     * DEFAULT 0、returned_at / compensation_status 保持 NULL。
+     * <p>返回生成 id；条件未满足（受影响行数 0）返回 0，由调用方映射为既有 409 契约。
+     * 调用方须处于 {@code @Transactional}（{@code BEGIN IMMEDIATE}）内。
      */
-    public int insert(int readerId, int bookId, String borrowedAt, String dueAt) {
+    public int insertIfAvailableAndUnderQuota(int readerId, int bookId,
+                                              String borrowedAt, String dueAt) {
         KeyHolder keys = new GeneratedKeyHolder();
-        jdbc.update(con -> {
+        int affected = jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO borrow_records (reader_id, book_id, borrowed_at, due_at) "
-                            + "VALUES (?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+                    INSERT_IF_AVAILABLE_AND_UNDER_QUOTA_SQL, Statement.RETURN_GENERATED_KEYS);
             ps.setInt(1, readerId);
-            ps.setInt(2, bookId);
-            ps.setString(3, borrowedAt);
-            ps.setString(4, dueAt);
+            ps.setString(2, borrowedAt);
+            ps.setString(3, dueAt);
+            ps.setInt(4, bookId);
+            ps.setInt(5, readerId);
+            ps.setInt(6, readerId);
             return ps;
         }, keys);
+        if (affected == 0 || keys.getKey() == null) return 0;
         return keys.getKey().intValue();
     }
 

@@ -34,8 +34,9 @@ import org.springframework.web.bind.annotation.RestController;
  * compensationStatus=PAID，闭环），404 BORROW_NOT_FOUND、重复结算 409
  * COMPENSATION_ALREADY_PAID、非丢失待赔 409 BORROW_NOT_ACTIVE。规则与写路径见
  * {@code LostCompensationService}。
- * 鉴权由 SecurityConfig 既有规则覆盖（#118：borrows 写 LIBRARIAN/ADMIN，
- * PUT /api/borrows/** 恰好承接续借路由），这里不再重复。
+ * 鉴权由 SecurityConfig 既有规则覆盖（#118：borrows 写 LIBRARIAN/ADMIN；#149 例外
+ * 放行 POST /api/borrows 至 authenticated，READER 自助借阅的归属在 {@code BorrowService#borrow}
+ * 按 token.readerId 钉定），这里不再重复。
  */
 @RestController
 public class BorrowController {
@@ -47,8 +48,9 @@ public class BorrowController {
     }
 
     @PostMapping("/api/borrows")
-    public ResponseEntity<BorrowRecord> borrow(@Valid @RequestBody BorrowRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.borrow(request));
+    public ResponseEntity<BorrowRecord> borrow(@Valid @RequestBody BorrowRequest request,
+                                               @AuthenticationPrincipal LoginUser actor) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.borrow(request, actor));
     }
 
     @PostMapping("/api/borrows/{id}/return")
