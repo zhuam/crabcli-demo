@@ -66,7 +66,13 @@ public class BorrowService {
      * <p>归属钉定（BE-2 / #149）：READER 只能为自己借书——忽略请求体 readerId，一律以
      * token 关联的 {@link LoginUser#readerId()} 加载档案并落账；LIBRARIAN / ADMIN 保持
      * 按请求体任意读者借出的既有行为。归属覆盖在服务层完成，控制器只透传 actor。
+     * <p>并发安全（IMP-1 / PR #176 返工）：整个「加载 → 校验 → 写」处于同一事务；
+     * SQLite 数据源配置 {@code transaction_mode=IMMEDIATE} 让事务以 {@code BEGIN IMMEDIATE}
+     * 取得写锁，串行化并发借出。写入走
+     * {@link BorrowRepository#insertIfAvailableAndUnderQuota} 条件写：只有可借副本 &gt; 0
+     * 且在借数 &lt; 配额时才落行；0 行受影响说明并发下条件已不成立，按既有 409 契约映射。
      */
+    @Transactional
     public BorrowRecord borrow(BorrowRequest request, LoginUser actor) {
         int readerId = resolveReaderId(request.readerId(), actor);
         Reader reader = readerRepository.findById(readerId)
@@ -82,8 +88,27 @@ public class BorrowService {
                         HttpStatus.NOT_FOUND))
                 .loanWeeks();
         String dueAt = today.plusWeeks(loanWeeks) + "T00:00:00.000Z";
-        int id = borrowRepository.insert(reader.id(), book.id(), Instant.now().toString(), dueAt);
+        int id = borrowRepository.insertIfAvailableAndUnderQuota(
+                reader.id(), book.id(), Instant.now().toString(), dueAt);
+        if (id == 0) {
+            throw rejectWithExistingConflict(readerId, book.id(), today);
+        }
         return borrowRepository.findById(id).orElseThrow();
+    }
+
+    /**
+     * 条件写未命中时的 409 映射：在写事务内重读当前档案并复用校验链——校验链顺序即契约
+     * 优先级（配额先于副本），保证返回既有错误码与文案，不新增错误码。
+     */
+    private ApiException rejectWithExistingConflict(int readerId, int bookId, LocalDate today) {
+        Reader currentReader = readerRepository.findById(readerId)
+                .orElseThrow(() -> new ApiException("READER_NOT_FOUND", "读者不存在",
+                        HttpStatus.NOT_FOUND));
+        Book currentBook = bookRepository.findById(bookId)
+                .orElseThrow(() -> new ApiException("BOOK_NOT_FOUND", "书籍不存在",
+                        HttpStatus.NOT_FOUND));
+        validator.validate(currentReader, currentBook, today);
+        return new ApiException("NO_AVAILABLE_COPY", "该书籍暂无可借副本", HttpStatus.CONFLICT);
     }
 
     /**

@@ -6,7 +6,7 @@ spring:
     name: library-server
   datasource:
     # 单文件 SQLite 库；WAL 对齐网关先例（journal_mode 落盘持久，设一次即可）
-    url: jdbc:sqlite:data/library.db?journal_mode=WAL
+    url: "jdbc:sqlite:data/library.db?journal_mode=WAL&transaction_mode=IMMEDIATE"
     driver-class-name: org.sqlite.JDBC
     hikari:
       # SQLite 的 foreign_keys 是连接级开关，必须在每个池化连接上打开；
