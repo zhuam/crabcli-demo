@@ -23,8 +23,12 @@ mkdir -p "$OUT_DIR"
 # ── 1) 追加写：两条记录，分两次 >> 写入 ─────────────────────────────
 ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
 
-printf '%s append #1\n' "$(ts)" >> "$OUT_DIR/append.log"
-printf '%s append #2\n' "$(ts)" >> "$OUT_DIR/append.log"
+append_line() {
+  printf '%s %s\n' "$(ts)" "$1" >> "$OUT_DIR/append.log"
+}
+
+append_line 'append #1'
+append_line 'append #2'
 
 # ── 2) 符号链接 latest -> append.log（-f 覆盖、-n 防止把链接当目录）──
 ln -sfn append.log "$OUT_DIR/latest"
