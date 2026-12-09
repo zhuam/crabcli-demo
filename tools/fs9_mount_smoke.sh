@@ -4,7 +4,7 @@ append_line() {
   printf '%s %s\n' "$1" "$(date -u +%FT%TZ)" >> artifacts/fs9-smoke/append.log
 }
 mkdir -p artifacts/fs9-smoke
-printf 'a %s\n' "$(date -u +%FT%TZ)" >> artifacts/fs9-smoke/append.log
+append_line a
 printf 'b %s\n' "$(date -u +%FT%TZ)" >> artifacts/fs9-smoke/append.log
 ln -sfn append.log artifacts/fs9-smoke/latest
 printf 'v1' > artifacts/fs9-smoke/notes.txt
