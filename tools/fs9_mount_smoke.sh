@@ -1,5 +1,8 @@
 #!/bin/sh
 set -eu
+append_line() {
+  printf '%s %s\n' "$1" "$(date -u +%FT%TZ)" >> artifacts/fs9-smoke/append.log
+}
 mkdir -p artifacts/fs9-smoke
 printf 'a %s\n' "$(date -u +%FT%TZ)" >> artifacts/fs9-smoke/append.log
 printf 'b %s\n' "$(date -u +%FT%TZ)" >> artifacts/fs9-smoke/append.log
