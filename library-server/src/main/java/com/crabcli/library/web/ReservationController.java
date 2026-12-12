@@ -20,7 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
  * 预约契约（BE-B09 / Issue #124）：
  * <ul>
  *   <li>{@code POST /api/reservations} → 201 WAITING（含 queuePosition）；全部副本
- *       未借出等拒绝码见 {@code ReservationService} 校验链；</li>
+ *       未借出等拒绝码见 {@code ReservationService} 校验链；READER 可自助建预约，
+ *       readerId 由服务层钉定为本人（BE-3 / #150，SecurityConfig 对本路由放行至
+ *       authenticated），馆员 / 管理员可按请求体为任意读者建；</li>
  *   <li>{@code POST /api/reservations/{id}/cancel} → 200 CANCELLED（HELD 取消释放
  *       副本并递补下一位 WAITING）；READER 仅本人（服务端校验归属，403 FORBIDDEN），
  *       SecurityConfig 对本路由放行至 authenticated；</li>
@@ -29,8 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
  *       #139 自助页；SecurityConfig 对 GET 放行至 authenticated）。
  *       后续 GET /api/borrows（#127）入口同款接入 ReservationExpirySweeper。</li>
  * </ul>
- * 建预约沿用馆员规则（LIBRARIAN/ADMIN）；取消与查询在 SecurityConfig 例外放行后
- * 由服务层按角色收权。
+ * 建预约默认馆员规则（LIBRARIAN/ADMIN），READER 自助建预约（#150）与取消、查询
+ * 在 SecurityConfig 例外放行后由服务层按角色钉定归属（readerId 一律以 token 为准）。
  */
 @RestController
 public class ReservationController {
@@ -42,8 +44,9 @@ public class ReservationController {
     }
 
     @PostMapping("/api/reservations")
-    public ResponseEntity<ReservationView> create(@Valid @RequestBody ReservationRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
+    public ResponseEntity<ReservationView> create(@Valid @RequestBody ReservationRequest request,
+                                                  @AuthenticationPrincipal LoginUser actor) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(actor, request));
     }
 
     @PostMapping("/api/reservations/{id}/cancel")

@@ -32,6 +32,8 @@ import org.springframework.stereotype.Service;
  *   <li>无仍生效预约 → 409 {@code DUPLICATE_RESERVATION}；</li>
  *   <li>无剩余可借副本 → 409 {@code RESERVATION_NOT_ALLOWED}。</li>
  * </ol>
+ * <p>归属钉定（BE-3 / #150）：READER 自助建预约时 readerId 强制取本人（token 为准，
+ * 显式传他人被覆盖）；馆员 / 管理员沿用请求体 readerId 为任意读者建预约。
  * <p>取消：WAITING / HELD → CANCELLED；HELD 取消释放副本并递补下一位 WAITING；
  * 终态（CANCELLED / EXPIRED / FULFILLED）→ 409 {@code RESERVATION_NOT_ACTIVE}。
  * READER 仅可取消本人预约（契约定稿第 10 项），他人预约 403 {@code FORBIDDEN}；
@@ -57,11 +59,16 @@ public class ReservationService {
         this.sweeper = sweeper;
     }
 
-    /** 建预约：校验链全过 → 落 WAITING 行，返回含 queuePosition 的结算后视图。 */
-    public ReservationView create(ReservationRequest request) {
+    /**
+     * 建预约：校验链全过 → 落 WAITING 行，返回含 queuePosition 的结算后视图。
+     * <p>READER 自助：readerId 由服务层钉定为本人（token 的 readerId），请求体里的
+     * 他人 readerId 被静默覆盖、不产生他人预约行（BE-3 / #150）；馆员 / 管理员不受影响。
+     */
+    public ReservationView create(LoginUser actor, ReservationRequest request) {
         sweeper.sweepExpiredHolds();
 
-        Reader reader = readerRepository.findById(request.readerId())
+        int readerId = pinReaderId(actor, request.readerId());
+        Reader reader = readerRepository.findById(readerId)
                 .orElseThrow(() -> new ApiException("READER_NOT_FOUND", "读者不存在",
                         HttpStatus.NOT_FOUND));
         Book book = bookRepository.findById(request.bookId())
@@ -86,6 +93,19 @@ public class ReservationService {
 
         int id = reservationRepository.insert(reader.id(), book.id());
         return toView(reservationRepository.findById(id).orElseThrow());
+    }
+
+    /**
+     * 归属钉定：READER 一律取 token 关联档案（BE-3 / #150），其余角色用请求体。
+     * 账号未关联读者档案（readerId 为空）的 READER 无法预约 → 403 {@code FORBIDDEN}。
+     */
+    private int pinReaderId(LoginUser actor, int requestedReaderId) {
+        if (actor == null || actor.role() != Role.READER) return requestedReaderId;
+        if (actor.readerId() == null) {
+            throw new ApiException("FORBIDDEN", "账号未关联读者档案，不能预约",
+                    HttpStatus.FORBIDDEN);
+        }
+        return actor.readerId();
     }
 
     /** 取消预约：结算先行 → 归属校验 → 状态流转 → HELD 释放副本并递补。 */

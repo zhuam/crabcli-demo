@@ -32,7 +32,8 @@ import org.springframework.test.web.servlet.ResultActions;
  *   <li>READER 取消本人 200，取消他人 403 FORBIDDEN（契约定稿第 10 项）；</li>
  *   <li>惰性结算 [假设 B6]：GET /api/reservations 入口先 sweep——过期 HELD → EXPIRED
  *       副本回池（availableCopies +1），队首 WAITING 递补 HELD；</li>
- *   <li>缺失引用 404；请求体缺字段 400；READER 建预约 403。</li>
+ *   <li>缺失引用 404；请求体缺字段 400。READER 建预约的归属钉定见
+ *       {@link ReservationSelfServiceTest}（BE-3 / #150）。</li>
  * </ul>
  * 与其他 IT 共用同一测试库与 Spring 上下文：书号 / 证号带 nanoTime 后缀自建自清，
  * 种子读者 R0001（reader01 关联档案）只读不改动，自建读者 cardNo 恒带 B09T 前缀。
@@ -346,16 +347,6 @@ class ReservationControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.fields[0].field").value("readerId"));
-    }
-
-    @Test
-    void readerRoleCreateIs403Forbidden() throws Exception {
-        mockMvc.perform(post("/api/reservations")
-                        .header("Authorization", "Bearer " + tokenFor("reader01"))
-                        .contentType("application/json")
-                        .content("{\"readerId\":1,\"bookId\":1}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     // ---- 请求与数据构造 ----
